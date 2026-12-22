@@ -18,21 +18,26 @@ Half-above, half-below water optical render (`960×280`, 48 seamless frames @ 16
 
 ---
 
-## 1. Physically Based 3D Water Reflection — v2 (`water-banner-v2.webp` — 1.7 MB)
+## 1. Physically Based 3D Water Reflection — v3 Cinema Grade (`water-banner-v3.webp` — 1.6 MB)
 
-Upgraded to a true 3D ray-traced optical water engine (`960×260`, 60 seamless frames @ 20 fps):
-- **True 3D camera ray-plane intersection** (`CAM_HEIGHT = 2.6 m`, virtual telephoto lens)
-- **16-octave directional wave field** with wider cross-wave dispersion & exact integer loop harmonics
-- **Analytical normals + Nyquist pixel-footprint anti-aliasing** (zero distant sparkle noise)
-- **True 3D mirror ray** `R = D - 2(D·N)N` with **bilinear HDR sky sampling**
-- **Multi-octave fBm perspective clouds** warmly backlit near the moon + faint zenith stars + valley mist
-- **Distance-adapted dual-lobe GGX specular glitter** + **Schlick Fresnel** ($F_0 = 0.02$) + **subsurface crest scatter**
-- **ACES Filmic tone mapping** + static spatial dithering
+Offline cinema-grade optical water render (`2×` supersampled `1920×520` → Lanczos downscale to `960×260`, 60 seamless frames @ 20 fps):
+- **True 3D camera ray-plane intersection** (`CAM_HEIGHT = 2.75 m`, virtual telephoto lens)
+- **18-octave directional wave field** spread across diagonals for organic overlapping swells + exact integer loop harmonics
+- **Spatial wind "catspaw" modulation** (glassy calm pockets alongside rippled gusts)
+- **Analytical normals + Nyquist pixel-footprint anti-aliasing** + **true 3D mirror ray** `R = D - 2(D·N)N` with bilinear HDR sky sampling
+- **3-layer fractal Western Ghats ridges** with aerial perspective & dual valley mist ribbons
+- **Perspective-projected fBm backlit clouds**, soft zenith stars & textured HDR moon with lunar mare detail
+- **Distance-adapted dual-lobe GGX specular glitter** + **Schlick Fresnel** ($F_0 = 0.02$) + **subsurface emerald scatter**
+- **HDR highlight bloom + restrained local anamorphic flare**, optical vignette, ACES Filmic tone mapping, teal/amber split-tone film grade & static monochrome grain
+- **Post-bloom crisp `2×` Georgia typography** in calm left negative space
 
+![Water Reflection Banner v3 — WebP](./water-banner-v3.webp)
+
+### GIF fallback (`water-banner-v3.gif`)
+![Water Reflection Banner v3 — GIF](./water-banner-v3.gif)
+
+### Previous iteration — v2 (`water-banner-v2.webp` — 1.7 MB)
 ![Water Reflection Banner v2 — WebP](./water-banner-v2.webp)
-
-### GIF fallback (`water-banner-v2.gif`)
-![Water Reflection Banner v2 — GIF](./water-banner-v2.gif)
 
 ## 3. Pure Vector SVG (`water-reflection.svg` — 3 KB)
 

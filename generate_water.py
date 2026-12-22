@@ -1,79 +1,85 @@
 """
-Physically Based 3D Dusk Water Reflection Banner Generator (v2)
-================================================================
-Upgraded optical engine featuring:
-  - Real 3D camera ray-plane intersection (virtual telephoto lens)
-  - 14-octave directional capillary & swell wave field with exact
-    integer loop harmonics (100% seamless loop)
-  - True 3D mirror reflection ray R = D - 2(D·N)N
-  - Bilinear-filtered HDR sky sampling (zero pixel stair-stepping!)
-  - Multi-octave fBm cirrus & altostratus clouds lit warmly from beneath
-  - Atmospheric mist ribbon along the distant Western Ghats ridges
-  - Faint stars in the darker left zenith + small birds on the moon side
-  - Dual-lobe GGX specular moon glitter path + distance roughness anti-aliasing
-  - Schlick Fresnel reflectance (F0 = 0.02) + deep water absorption
-  - ACES Filmic tone mapping + static spatial dithering
+Cinematic 3D Dusk Water Reflection Banner Generator (v3 — Cinema Grade)
+========================================================================
+Offline physically based optical render at 2x supersampling (1920x520 ->
+Lanczos downscale to 960x260) for razor-clean anti-aliased film quality:
+
+  - True 3D camera ray-plane intersection (virtual 50mm telephoto lens)
+  - 18-octave directional wave field with integer loop harmonics
+  - Spatial wind "catspaw" modulation (glassy calm patches + rippled gusts)
+  - True 3D mirror reflection R = D - 2(D·N)N + bilinear HDR sky sampling
+  - Distance-adapted Nyquist filtering + dual-lobe GGX moon glitter
+  - 3-layer fractal Western Ghats ridges with aerial perspective & valley mist
+  - Perspective-projected fBm dusk clouds warmly backlit near the moon
+  - HDR highlight bloom + whisper-thin anamorphic moonlight lens flare
+  - Cinema teal-and-amber color grade, ACES Filmic rolloff & subtle film grain
+  - Crisp 2x supersampled Georgia typography in calm left negative space
 
 Usage:
     python3 generate_water.py
 Outputs:
-    water-banner.webp       (compact 24-bit seamless animated loop)
-    water-banner.gif        (universal animated GIF fallback)
-    water-banner-still.png  (full-quality reference PNG)
+    water-banner-v3.webp       (24-bit seamless 3.0s loop)
+    water-banner-v3.gif        (universal animated GIF fallback)
+    water-banner-v3-still.png  (lossless reference frame)
 """
 
 import math
 import os
 import subprocess
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-# ---------------- Configuration ----------------
-W, H = 960, 260
-HORIZON_Y = 144          # Sky rows: [0, HORIZON_Y), Water rows: [HORIZON_Y, H)
-MOON_X = 796.0
-MOON_Y = 66.0
-MOON_R = 24.0
-FRAMES = 60              # Seamless 3.0s loop @ 20 fps
+# ---------------- Output & 2x Supersample Config ----------------
+OUT_W, OUT_H = 960, 260
+SS = 2                              # 2x supersampling -> silky anti-aliased film edges!
+W, H = OUT_W * SS, OUT_H * SS
+HORIZON_Y = 142 * SS
+MOON_X = 790.0 * SS
+MOON_Y = 64.0 * SS
+MOON_R = 24.5 * SS
+FRAMES = 60                         # Seamless 3.0s loop @ 20 fps
 FPS = 20
 TWO_PI = 2.0 * math.pi
 
-# Camera & optics
-CAM_HEIGHT = 2.6         # Virtual camera height above water (meters)
-FOCAL_PX = 980.0         # Telephoto focal length in px (natural compression!)
-F0 = 0.02                # Water Fresnel reflectance at normal incidence
-DEEP_WATER = np.array([0.004, 0.015, 0.022], dtype=np.float32)
+# Camera & optical constants
+CAM_HEIGHT = 2.75
+FOCAL_PX = 990.0 * SS
+F0 = 0.02
+DEEP_WATER = np.array([0.003, 0.013, 0.020], dtype=np.float32)
 
-# 16 directional wave components: (angle_rad, wavelength_m, steepness, int_cycles)
-# Wider angular spread breaks horizontal striping into organic 3D lake wavelets!
+# 18 directional wave components: (angle_rad, wavelength_m, steepness, int_cycles)
+# Spread broadly across diagonals so water forms organic overlapping swells
+# rather than flat horizontal slats.
 WAVES = [
-    # Broad lazy swells
-    (1.48,  28.0, 0.026, 1),
-    (1.92,  21.0, 0.020, 1),
-    (1.06,  15.5, 0.017, 1),
-    (2.24,  11.8, 0.014, 2),
+    # Broad heavy dusk swells
+    (1.38,  34.0, 0.020, 1),
+    (1.94,  24.5, 0.017, 1),
+    (0.92,  18.0, 0.015, 1),
+    (2.36,  13.5, 0.0125, 1),
     # Mid interlocking wind waves
-    (0.86,   8.6, 0.013, 2),
-    (1.68,   6.4, 0.012, 2),
-    (2.42,   5.0, 0.010, 3),
-    (1.22,   3.9, 0.009, 3),
-    # Cross-chop & capillary wavelets (breaks up linear bands!)
-    (0.72,   2.9, 0.0075, 3),
-    (2.08,   2.2, 0.0062, 4),
-    (1.42,   1.7, 0.0052, 4),
-    (2.58,   1.3, 0.0042, 4),
-    (0.96,   0.98, 0.0033, 5),
-    (1.88,   0.74, 0.0026, 5),
-    (1.18,   0.56, 0.0020, 6),
-    (2.30,   0.42, 0.0015, 6),
+    (0.62,   9.8, 0.011, 2),
+    (1.62,   7.2, 0.0095, 2),
+    (2.58,   5.5, 0.0082, 2),
+    (1.06,   4.2, 0.0072, 3),
+    (2.14,   3.25, 0.0062, 3),
+    # Fine capillary shimmer
+    (0.54,   2.50, 0.0050, 3),
+    (1.36,   1.92, 0.0042, 4),
+    (2.28,   1.48, 0.0035, 4),
+    (2.74,   1.14, 0.0028, 4),
+    (0.84,   0.88, 0.0023, 5),
+    (1.84,   0.68, 0.0018, 5),
+    (1.18,   0.52, 0.0013, 6),
+    (2.46,   0.40, 0.0010, 6),
+    (1.52,   0.30, 0.0007, 6),
 ]
 
 # Delicate soaring birds strictly on the moon side
 BIRDS = [
-    (38,  -8, 0.40, -12),
-    (74, -20, 0.26,  10),
-    (-28, -24, 0.22, 15),
-    (-54, -36, 0.15, -9),
+    (46, -12, 0.36, -12),
+    (82, -22, 0.24,  10),
+    (-34, -26, 0.20, 15),
+    (-62, -38, 0.14, -9),
 ]
 
 
@@ -87,7 +93,7 @@ def load_font(candidates, size):
     return ImageFont.load_default()
 
 
-# ---------------- Smooth Value Noise & fBm (for real clouds & ridges) ----------------
+# ---------------- Smooth Value Noise & fBm ----------------
 def hash2(ix, iy):
     n = np.sin(ix * 127.1 + iy * 311.7) * 43758.5453123
     return n - np.floor(n)
@@ -113,121 +119,143 @@ def fbm(x, y, octaves=5):
     freq = 1.0
     for _ in range(octaves):
         val += amp * value_noise(x * freq, y * freq)
-        x = x * 1.05 + 17.3
-        y = y * 1.05 + 9.1
-        freq *= 2.02
+        x = x * 1.04 + 19.7
+        y = y * 1.04 + 11.3
+        freq *= 2.03
         amp *= 0.5
     return val
 
 
-def build_ridge_height(x):
-    """Natural fractal-detailed Western Ghats silhouette (far & near layers)."""
+def build_ridges(x):
+    """3-layer fractal Western Ghats mountain silhouettes with realistic crag variation."""
     xn = x / W
-    far_macro = (
-        16.0 * np.exp(-((xn - 0.14) / 0.15) ** 2)
-        + 27.0 * np.exp(-((xn - 0.42) / 0.17) ** 2)
-        + 21.0 * np.exp(-((xn - 0.68) / 0.16) ** 2)
-        + 15.0 * np.exp(-((xn - 0.91) / 0.13) ** 2)
+    far_m = (
+        18.0 * np.exp(-((xn - 0.16) / 0.16) ** 2)
+        + 31.0 * np.exp(-((xn - 0.43) / 0.17) ** 2)
+        + 24.0 * np.exp(-((xn - 0.69) / 0.16) ** 2)
+        + 16.0 * np.exp(-((xn - 0.92) / 0.13) ** 2)
     )
-    far_detail = (fbm(xn * 6.5, np.full_like(xn, 1.3), octaves=4) - 0.45) * 14.0
-    far = far_macro + far_detail
+    far = (far_m + (fbm(xn * 7.2, np.full_like(xn, 1.3), octaves=5) - 0.46) * 16.0) * SS
 
-    near_macro = (
-        10.0 * np.exp(-((xn - 0.04) / 0.11) ** 2)
-        + 12.5 * np.exp(-((xn - 0.30) / 0.14) ** 2)
-        + 10.5 * np.exp(-((xn - 0.55) / 0.13) ** 2)
-        + 13.5 * np.exp(-((xn - 0.94) / 0.12) ** 2)
+    mid_m = (
+        12.0 * np.exp(-((xn - 0.08) / 0.13) ** 2)
+        + 16.5 * np.exp(-((xn - 0.34) / 0.15) ** 2)
+        + 14.0 * np.exp(-((xn - 0.59) / 0.14) ** 2)
+        + 17.5 * np.exp(-((xn - 0.90) / 0.13) ** 2)
     )
-    near_detail = (fbm(xn * 9.0, np.full_like(xn, 4.7), octaves=4) - 0.45) * 8.0
-    near = near_macro + near_detail
-    return np.clip(far, 2.0, 44.0), np.clip(near, 1.0, 26.0)
+    mid = (mid_m + (fbm(xn * 9.5, np.full_like(xn, 4.7), octaves=4) - 0.46) * 10.5) * SS
+
+    near_m = (
+        7.5 * np.exp(-((xn - 0.03) / 0.10) ** 2)
+        + 6.5 * np.exp(-((xn - 0.25) / 0.11) ** 2)
+        + 9.5 * np.exp(-((xn - 0.96) / 0.10) ** 2)
+    )
+    near = (near_m + (fbm(xn * 12.0, np.full_like(xn, 8.2), octaves=4) - 0.48) * 5.0) * SS
+
+    return np.clip(far, 2 * SS, 48 * SS), np.clip(mid, 1 * SS, 32 * SS), np.clip(near, 0, 22 * SS)
 
 
 def build_sky_hdr():
-    """Precompute rich HDR linear dusk sky, backlit fBm clouds, moon, stars, and ridges."""
+    """Cinema HDR twilight sky with Rayleigh/Mie scattering, backlit clouds, stars & 3-layer ridges."""
     sy = np.arange(HORIZON_Y, dtype=np.float32)[:, None]
     sx = np.arange(W, dtype=np.float32)[None, :]
     sx, sy = np.broadcast_arrays(sx, sy)
-
     t = np.clip((HORIZON_Y - sy) / HORIZON_Y, 0.0, 1.0)
 
-    # Rich dusk sky gradient: deep midnight-teal zenith -> slate -> muted peach/amber horizon
-    zenith = np.array([0.009, 0.032, 0.052], dtype=np.float32)
-    mid_sky = np.array([0.026, 0.092, 0.126], dtype=np.float32)
-    hor_cool = np.array([0.095, 0.190, 0.215], dtype=np.float32)
-    hor_warm = np.array([0.56, 0.31, 0.14], dtype=np.float32)
+    # Cinematic twilight teal -> cool slate -> luminous amber-peach horizon
+    zenith = np.array([0.007, 0.025, 0.044], dtype=np.float32)
+    mid_sky = np.array([0.022, 0.078, 0.112], dtype=np.float32)
+    hor_cool = np.array([0.088, 0.175, 0.205], dtype=np.float32)
+    hor_warm = np.array([0.66, 0.34, 0.145], dtype=np.float32)
 
     s1 = np.power(t, 0.62)[..., None]
     col = mid_sky * (1.0 - s1) + zenith * s1
-    hb = np.exp(-t * 4.4)[..., None]
+    hb = np.exp(-t * 4.5)[..., None]
     col = col * (1.0 - hb) + hor_cool * hb
 
-    # Azimuthal twilight warm scatter under moon
     dx = sx - MOON_X
     dy = sy - MOON_Y
     dist = np.sqrt(dx * dx + dy * dy)
-    az = np.exp(-(dx / 320.0) ** 2)[..., None]
-    col = col + hor_warm * az * np.exp(-t * 3.0)[..., None] * 1.10
+    az = np.exp(-(dx / (330.0 * SS)) ** 2)[..., None]
+    col = col + hor_warm * az * np.exp(-t * 2.9)[..., None] * 1.15
 
-    # Faint stars in the darker upper-left zenith (realistic dusk magnitude)
-    rng = np.random.default_rng(101)
-    for _ in range(38):
-        st_x = int(rng.uniform(18, W - 40))
-        st_y = int(rng.uniform(8, HORIZON_Y * 0.56))
-        # Fade stars near the bright moon halo
+    # Soft pinpoint stars in darker zenith (subtle halo so no harsh pixel dots)
+    rng = np.random.default_rng(2026)
+    for _ in range(44):
+        st_x = int(rng.uniform(28 * SS, W - 80 * SS))
+        st_y = int(rng.uniform(10 * SS, HORIZON_Y * 0.52))
         d_m = math.hypot(st_x - MOON_X, st_y - MOON_Y)
-        if d_m < 140:
+        if d_m < 175 * SS:
             continue
-        vis = float(rng.uniform(0.18, 0.62)) * min(1.0, (d_m - 140) / 220.0)
-        col[st_y, st_x] += np.array([0.9, 0.94, 1.0], dtype=np.float32) * vis
+        vis = float(rng.uniform(0.12, 0.48)) * min(1.0, (d_m - 175 * SS) / (260 * SS))
+        tint = np.array([1.0, 0.96, 0.90], dtype=np.float32) if rng.random() > 0.55 else np.array([0.86, 0.93, 1.0], dtype=np.float32)
+        for oy in (-1, 0, 1):
+            for ox in (-1, 0, 1):
+                w = 1.0 if (ox == 0 and oy == 0) else 0.32
+                if 0 <= st_y + oy < HORIZON_Y and 0 <= st_x + ox < W:
+                    col[st_y + oy, st_x + ox] += tint * (vis * w)
 
     # Multi-octave fBm perspective-projected clouds lit warmly from beneath!
-    cz = 1.0 / (t + 0.14)
-    cu = (sx - W * 0.5) * cz * 0.0022 + 3.4
-    cv = cz * 0.42 + 1.1
-    cn = fbm(cu * 1.6, cv * 1.2, octaves=5)
-    c_density = np.clip((cn - 0.46) / 0.34, 0.0, 1.0)
-    c_density *= np.clip(t / 0.16, 0.0, 1.0) * np.clip((1.0 - t) / 0.25, 0.0, 1.0)
+    cz = 1.0 / (t + 0.16)
+    cu = (sx - W * 0.5) * cz * (0.0019 / SS) + 3.6
+    cv = cz * 0.42 + 1.2
+    cn = fbm(cu * 1.6, cv * 1.2, octaves=6)
+    c_raw = np.clip((cn - 0.42) / 0.40, 0.0, 1.0)
+    c_density = c_raw * c_raw * (3.0 - 2.0 * c_raw)
+    c_density *= np.clip(t / 0.16, 0.0, 1.0) * np.clip((1.0 - t) / 0.28, 0.0, 1.0)
 
-    # Cloud underside lighting (silver-gold near moon, cool slate away)
-    c_lit_dir = np.clip((fbm(cu * 1.6 + 0.18, cv * 1.2 + 0.08, octaves=4) - cn) * 3.2 + 0.5, 0.0, 1.0)
-    moon_prox = np.exp(-dist / 240.0)
-    c_dark = np.array([0.022, 0.048, 0.064], dtype=np.float32)
-    c_silver = np.array([0.26, 0.31, 0.33], dtype=np.float32)
-    c_gold = np.array([1.25, 0.80, 0.42], dtype=np.float32)
-    c_color = c_dark + (c_silver * 0.55 + c_gold * (moon_prox[..., None] * 0.88)) * (0.28 + 0.72 * c_lit_dir[..., None])
-    col = col * (1.0 - (c_density * 0.68)[..., None]) + c_color * (c_density * 0.68)[..., None]
+    c_lit_dir = np.clip((fbm(cu * 1.6 + 0.16, cv * 1.2 + 0.07, octaves=4) - cn) * 3.4 + 0.5, 0.0, 1.0)
+    moon_prox = np.exp(-dist / (270.0 * SS))
+    c_dark = np.array([0.016, 0.039, 0.056], dtype=np.float32)
+    c_silver = np.array([0.21, 0.27, 0.31], dtype=np.float32)
+    c_amber = np.array([1.28, 0.78, 0.36], dtype=np.float32)
+    c_color = c_dark + (c_silver * 0.50 + c_amber * (moon_prox[..., None] * 0.92)) * (0.26 + 0.74 * c_lit_dir[..., None])
+    col = col * (1.0 - (c_density * 0.64)[..., None]) + c_color * (c_density * 0.64)[..., None]
 
-    # Moon Mie scattering halo + crisp HDR disc with realistic soft mare shading
-    halo_core = np.exp(-(dist / (MOON_R * 2.0)) ** 1.35)
-    halo_mid = np.exp(-(dist / (MOON_R * 5.2)) ** 1.18)
-    halo_wide = np.exp(-(dist / (MOON_R * 11.0)) ** 1.1)
-    col = col + np.array([1.55, 1.14, 0.66], dtype=np.float32) * (halo_core * 0.48)[..., None]
-    col = col + np.array([0.46, 0.34, 0.22], dtype=np.float32) * (halo_mid * 0.36)[..., None]
-    col = col + np.array([0.14, 0.13, 0.11], dtype=np.float32) * (halo_wide * 0.26)[..., None]
+    # Moon Mie scattering halo + textured HDR disc (visible maria without clipping pure white)
+    halo_core = np.exp(-(dist / (MOON_R * 2.15)) ** 1.38)
+    halo_mid = np.exp(-(dist / (MOON_R * 5.6)) ** 1.20)
+    halo_wide = np.exp(-(dist / (MOON_R * 13.0)) ** 1.10)
+    col = col + np.array([1.55, 1.08, 0.58], dtype=np.float32) * (halo_core * 0.44)[..., None]
+    col = col + np.array([0.46, 0.33, 0.20], dtype=np.float32) * (halo_mid * 0.34)[..., None]
+    col = col + np.array([0.13, 0.115, 0.095], dtype=np.float32) * (halo_wide * 0.25)[..., None]
 
-    disc = np.clip((MOON_R + 0.7 - dist) / 1.4, 0.0, 1.0)
+    disc = np.clip((MOON_R + 1.0 - dist) / 2.2, 0.0, 1.0)
     limb = np.sqrt(np.clip(1.0 - (dist / MOON_R) ** 2, 0.0, 1.0))
-    m_noise = fbm((dx / MOON_R) * 2.8 + 4.2, (dy / MOON_R) * 2.8 + 1.9, octaves=4)
-    mare = 0.78 + 0.26 * m_noise
-    moon_hdr = np.array([3.3, 2.82, 2.05], dtype=np.float32) * ((0.76 + 0.30 * limb) * mare)[..., None]
+    m_noise = fbm((dx / MOON_R) * 3.1 + 4.2, (dy / MOON_R) * 3.1 + 1.9, octaves=5)
+    m_crater = fbm((dx / MOON_R) * 7.5 - 1.4, (dy / MOON_R) * 7.5 + 3.2, octaves=3)
+    mare = 0.56 + 0.42 * m_noise + 0.12 * (m_crater - 0.5)
+    # Soft dusk warm-ivory gradient toward lower limb
+    vert_tint = np.clip(0.5 + 0.5 * (dy / MOON_R), 0.0, 1.0)[..., None]
+    moon_tint = np.array([2.15, 1.88, 1.44], dtype=np.float32) * (1.0 - 0.16 * vert_tint) + np.array([1.95, 1.38, 0.88], dtype=np.float32) * (0.16 * vert_tint)
+    moon_hdr = moon_tint * ((0.70 + 0.38 * limb) * mare)[..., None]
     col = col * (1.0 - disc[..., None]) + moon_hdr * disc[..., None]
 
-    # Layered fractal mountain ridges with atmospheric haze & mist ribbon!
-    far_h, near_h = build_ridge_height(sx)
-    far_top = HORIZON_Y - far_h
-    far_mask = np.clip((sy - far_top + 0.6) / 1.2, 0.0, 1.0)
-    far_col = np.array([0.018, 0.048, 0.060], dtype=np.float32) + np.array([0.055, 0.038, 0.020], dtype=np.float32) * az
+    # 3-layer fractal mountain ridges with aerial perspective & drifting valley mist!
+    far_h, mid_h, near_h = build_ridges(sx)
+
+    # Far ridge (heavily veiled in warm-teal dusk haze)
+    far_mask = np.clip((sy - (HORIZON_Y - far_h) + 0.8) / 1.6, 0.0, 1.0)
+    far_col = np.array([0.024, 0.062, 0.076], dtype=np.float32) + np.array([0.088, 0.056, 0.028], dtype=np.float32) * az
     col = col * (1.0 - far_mask[..., None]) + far_col * far_mask[..., None]
 
-    # Soft valley mist ribbon hugging the base of the far ridge
-    mist_band = np.exp(-((sy - (HORIZON_Y - 7.0)) / 5.5) ** 2) * (0.55 + 0.45 * fbm(sx * 0.012, sy * 0.04, octaves=3))
-    mist_col = np.array([0.14, 0.22, 0.23], dtype=np.float32) + np.array([0.28, 0.19, 0.10], dtype=np.float32) * az
-    col = col + mist_col * (mist_band * 0.38)[..., None]
+    # Valley mist layer #1 (between far and mid ridge)
+    m1 = np.exp(-((sy - (HORIZON_Y - 12.0 * SS)) / (6.5 * SS)) ** 2) * (0.45 + 0.55 * fbm(sx * (0.011 / SS), sy * (0.04 / SS), octaves=4))
+    m1_col = np.array([0.14, 0.21, 0.23], dtype=np.float32) + np.array([0.38, 0.24, 0.11], dtype=np.float32) * az
+    col = col + m1_col * (m1 * 0.42)[..., None]
 
-    near_top = HORIZON_Y - near_h
-    near_mask = np.clip((sy - near_top + 0.6) / 1.2, 0.0, 1.0)
-    near_col = np.array([0.005, 0.016, 0.022], dtype=np.float32) + np.array([0.012, 0.009, 0.005], dtype=np.float32) * az
+    # Mid ridge
+    mid_mask = np.clip((sy - (HORIZON_Y - mid_h) + 0.8) / 1.6, 0.0, 1.0)
+    mid_col = np.array([0.010, 0.028, 0.036], dtype=np.float32) + np.array([0.028, 0.019, 0.010], dtype=np.float32) * az
+    col = col * (1.0 - mid_mask[..., None]) + mid_col * mid_mask[..., None]
+
+    # Valley mist layer #2 (delicate bright ribbon right on water edge)
+    m2 = np.exp(-((sy - (HORIZON_Y - 3.5 * SS)) / (3.2 * SS)) ** 2) * (0.4 + 0.6 * fbm(sx * (0.015 / SS) + 5.0, sy * (0.05 / SS), octaves=3))
+    col = col + m1_col * (m2 * 0.28)[..., None]
+
+    # Near headland silhouette
+    near_mask = np.clip((sy - (HORIZON_Y - near_h) + 0.8) / 1.6, 0.0, 1.0)
+    near_col = np.array([0.004, 0.011, 0.016], dtype=np.float32) + np.array([0.006, 0.004, 0.002], dtype=np.float32) * az
     col = col * (1.0 - near_mask[..., None]) + near_col * near_mask[..., None]
 
     return col
@@ -241,24 +269,23 @@ def build_bird_mask(phase):
         (18, -12), (36, -15), (16, -9), (4, 3), (6, 9),
         (0, 5), (-6, 9), (-4, 3), (-16, -9)
     ]
-    dx = 3.8 * math.sin(phase)
-    dy = -2.2 * math.cos(phase)
+    dx = 3.8 * SS * math.sin(phase)
+    dy = -2.0 * SS * math.cos(phase)
     for i, (ox, oy, sc, deg) in enumerate(BIRDS):
         ang = math.radians(deg + 2.0 * math.sin(phase + i * 1.3))
         ca, sa = math.cos(ang), math.sin(ang)
-        cx = MOON_X + ox + dx * (0.6 + 0.4 * sc)
-        cy = MOON_Y + oy + dy * (0.6 + 0.4 * sc)
+        cx = MOON_X + ox * SS + dx * (0.6 + 0.4 * sc)
+        cy = MOON_Y + oy * SS + dy * (0.6 + 0.4 * sc)
         poly = []
         for bx, by in pts:
             flap = (abs(bx) / 36.0) * 4.2 * math.sin(phase * 2.0 + i * 1.1) if abs(bx) > 10 else 0.0
-            sx, sy = bx * sc, (by + flap) * sc
+            sx, sy = bx * sc * SS, (by + flap) * sc * SS
             poly.append((cx + sx * ca - sy * sa, cy + sx * sa + sy * ca))
         draw.polygon(poly, fill=255)
     return np.asarray(img, dtype=np.float32) / 255.0
 
 
 def bilinear_sample(img, fx, fy):
-    """Smooth bilinear HDR sky lookup (eliminates jagged reflection stair-steps)."""
     h, w, _ = img.shape
     fx = np.clip(fx, 0.0, w - 1.001)
     fy = np.clip(fy, 0.0, h - 1.001)
@@ -284,6 +311,50 @@ def aces_tonemap(x):
     return np.clip((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0)
 
 
+def apply_cinema_bloom(hdr):
+    """HDR Gaussian bloom + restrained local anamorphic moonlight streak (stops before title!)."""
+    # Extract super-white highlights (moon & brightest water sparkles!)
+    hi = np.clip(hdr - 0.98, 0.0, 6.0)
+    # Downscale to 1/4 for super fast silky wide-radius bloom
+    hi_u8 = (np.clip(hi / 4.0, 0.0, 1.0) * 255.0).astype(np.uint8)
+    small_w, small_h = W // 4, H // 4
+    hi_img = Image.fromarray(hi_u8, mode="RGB").resize((small_w, small_h), Image.Resampling.BILINEAR)
+
+    b_tight = np.asarray(hi_img.filter(ImageFilter.GaussianBlur(radius=4)), dtype=np.float32) / 255.0 * 4.0
+    b_wide = np.asarray(hi_img.filter(ImageFilter.GaussianBlur(radius=14)), dtype=np.float32) / 255.0 * 4.0
+    bloom_small = b_tight * 0.28 + b_wide * 0.20
+    bloom_full = np.asarray(
+        Image.fromarray((np.clip(bloom_small / 4.0, 0.0, 1.0) * 255.0).astype(np.uint8)).resize((W, H), Image.Resampling.BILINEAR),
+        dtype=np.float32
+    ) / 255.0 * 4.0
+
+    # Warm halation tint on bloom
+    bloom_full *= np.array([1.08, 0.97, 0.84], dtype=np.float32)
+
+    # Restrained anamorphic streak that fades gently before reaching the left typography
+    yy = np.arange(H, dtype=np.float32)[:, None]
+    xx = np.arange(W, dtype=np.float32)[None, :]
+    flare_y = np.exp(-((yy - MOON_Y) / (2.5 * SS)) ** 2)
+    flare_x = np.exp(-((xx - MOON_X) / (155.0 * SS)) ** 2)
+    flare_core = np.exp(-((xx - MOON_X) / (68.0 * SS)) ** 2) * np.exp(-((yy - MOON_Y) / (1.5 * SS)) ** 2)
+    anamorphic = (
+        np.array([0.48, 0.66, 0.86], dtype=np.float32) * (flare_y * flare_x * 0.085)[..., None]
+        + np.array([1.25, 0.94, 0.62], dtype=np.float32) * (flare_core * 0.14)[..., None]
+    )
+
+    return hdr + bloom_full + anamorphic
+
+
+def cinema_grade(rgb):
+    """Subtle teal-shadows / warm-highlights split-tone film grade."""
+    lum = (0.2126 * rgb[..., 0] + 0.7152 * rgb[..., 1] + 0.0722 * rgb[..., 2])[..., None]
+    shadow_w = np.power(np.clip(1.0 - lum, 0.0, 1.0), 2.2)
+    hi_w = np.power(np.clip(lum, 0.0, 1.0), 1.8)
+    teal_lift = np.array([-0.015, 0.012, 0.024], dtype=np.float32)
+    amber_push = np.array([0.032, 0.014, -0.016], dtype=np.float32)
+    return np.clip(rgb + shadow_w * teal_lift + hi_w * amber_push, 0.0, 1.0)
+
+
 def build_text_masks():
     serif = [
         "/System/Library/Fonts/Supplemental/Georgia Bold.ttf",
@@ -295,69 +366,65 @@ def build_text_masks():
         "/System/Library/Fonts/Helvetica.ttc",
         "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
     ]
-    f_t = load_font(serif, 42)
-    f_s = load_font(sans, 10.5)
+    f_t = load_font(serif, 43 * SS)
+    f_s = load_font(sans, 10 * SS)
     t_img = Image.new("L", (W, H), 0)
-    ImageDraw.Draw(t_img).text((48, 42), "Kunal Chaugule", font=f_t, fill=255)
+    ImageDraw.Draw(t_img).text((50 * SS, 42 * SS), "Kunal Chaugule", font=f_t, fill=255)
     s_img = Image.new("L", (W, H), 0)
-    ImageDraw.Draw(s_img).text((50, 94), "COMPUTATIONAL IMAGING   ·   COMPUTER VISION   ·   GRAPHICS", font=f_s, fill=220)
+    ImageDraw.Draw(s_img).text((52 * SS, 96 * SS), "COMPUTATIONAL IMAGING   ·   COMPUTER VISION   ·   GRAPHICS", font=f_s, fill=220)
     return np.asarray(t_img, dtype=np.float32) / 255.0, np.asarray(s_img, dtype=np.float32) / 255.0
 
 
 def precompute_water_geometry():
-    """Real 3D camera ray-plane intersection coordinates for every water pixel."""
     wy = np.arange(HORIZON_Y, H, dtype=np.float32)[:, None]
     wx = np.arange(W, dtype=np.float32)[None, :]
     wx, wy = np.broadcast_arrays(wx, wy)
 
-    # Camera ray direction D = (dx, dy, dz) in world space (+z away, +y up, +x right)
     rx = (wx - W * 0.5) / FOCAL_PX
-    ry = (HORIZON_Y - wy - 0.35) / FOCAL_PX      # strictly negative below horizon
+    ry = (HORIZON_Y - wy - 0.5) / FOCAL_PX
     rz = np.ones_like(rx)
     rlen = np.sqrt(rx * rx + ry * ry + rz * rz)
     dx, dy, dz = rx / rlen, ry / rlen, rz / rlen
 
-    # Intersect water plane y = 0 from camera y = CAM_HEIGHT
     t_hit = -CAM_HEIGHT / np.minimum(dy, -1e-4)
     xw = dx * t_hit
     zw = dz * t_hit
 
-    # Moon light direction unit vector (pointing toward the moon in 3D space!)
     lmx = (MOON_X - W * 0.5) / FOCAL_PX
     lmy = (HORIZON_Y - MOON_Y) / FOCAL_PX
     lmz = 1.0
     lml = math.sqrt(lmx * lmx + lmy * lmy + lmz * lmz)
     L = (lmx / lml, lmy / lml, lmz / lml)
 
-    # Approximate pixel footprint size on the water for distance roughness anti-aliasing!
     footprint = t_hit / FOCAL_PX
 
-    return dx, dy, dz, xw, zw, t_hit, footprint, L
+    # Spatial wind "catspaw" map: glassy calm pockets next to softly rippled gusts!
+    # That single optical irregularity sells instant photorealism!
+    catspaw = np.clip(0.32 + 0.92 * fbm(xw * 0.085 + 2.1, zw * 0.055 - 1.4, octaves=4), 0.25, 1.15)
+    return dx, dy, dz, xw, zw, t_hit, footprint, L, catspaw
 
 
-def render_frame(frame_idx, sky_static, wgeo, text_mask, sub_mask, static_dither):
+def render_frame(frame_idx, sky_static, wgeo, text_mask, sub_mask, static_grain):
     phase = TWO_PI * (frame_idx / FRAMES)
-    dx, dy, dz, xw, zw, t_hit, footprint, L = wgeo
+    dx, dy, dz, xw, zw, t_hit, footprint, L, catspaw = wgeo
 
-    # Sky + gliding birds
     bird_mask = build_bird_mask(phase)
-    sky = sky_static * (1.0 - bird_mask[..., None]) + np.array([0.005, 0.012, 0.017], dtype=np.float32) * bird_mask[..., None]
+    sky = sky_static * (1.0 - bird_mask[..., None]) + np.array([0.004, 0.010, 0.015], dtype=np.float32) * bird_mask[..., None]
 
-    # Sum directional wave gradients (dh/dx, dh/dz) in TRUE world meters!
+    # Sum 18 directional wave gradients with wind catspaw modulation!
     dhdx = np.zeros_like(xw)
     dhdz = np.zeros_like(zw)
     for ang, wl, steep, cyc in WAVES:
         k = TWO_PI / wl
         kx = math.cos(ang) * k
         kz = math.sin(ang) * k
-        nyquist_fade = np.exp(-((footprint * k) ** 2) * 0.24)
-        amp_k = steep * nyquist_fade
+        nyquist_fade = np.exp(-((footprint * k) ** 2) * 0.28)
+        amp_k = steep * nyquist_fade * catspaw
         arg = kx * xw + kz * zw - cyc * phase
         c = np.cos(arg)
-        dhdx += amp_k * math.cos(ang) * c * 1.35
+        dhdx += amp_k * math.cos(ang) * c
         dhdz += amp_k * math.sin(ang) * c
 
-    # Construct true unit surface normal N = normalize(-dhdx, 1, -dhdz)
     nx = -dhdx
     nz = -dhdz
     nlen = np.sqrt(nx * nx + 1.0 + nz * nz)
@@ -365,22 +432,20 @@ def render_frame(frame_idx, sky_static, wgeo, text_mask, sub_mask, static_dither
     ny = 1.0 / nlen
     nz /= nlen
 
-    # Clamp grazing view dot product & compute Schlick Fresnel reflectance
     dn = dx * nx + dy * ny + dz * nz
     ndv = np.clip(-dn, 0.002, 1.0)
     fresnel = F0 + (1.0 - F0) * np.power(1.0 - ndv, 5.0)
 
-    # True 3D mirror reflection ray: R = D - 2 (D·N) N
+    # True 3D mirror ray R = D - 2(D·N)N
     rx = dx - 2.0 * dn * nx
-    ry = np.maximum(dy - 2.0 * dn * ny, 0.001)   # bounce upward toward sky hemisphere
+    ry = np.maximum(dy - 2.0 * dn * ny, 0.001)
     rz = np.maximum(dz - 2.0 * dn * nz, 0.05)
 
-    # Project reflected ray back into sky image coordinates (smooth bilinear lookup!)
     px_r = W * 0.5 + (rx / rz) * FOCAL_PX
     py_r = HORIZON_Y - (ry / rz) * FOCAL_PX
     refl_col = bilinear_sample(sky, px_r, py_r)
 
-    # True 3D GGX Dual-Lobe Specular Moonlight Glitter!
+    # Dual-lobe GGX specular moonlight path (roughness modulated by wind catspaws!)
     vx, vy, vz = -dx, -dy, -dz
     hx = vx + L[0]
     hy = vy + L[1]
@@ -391,93 +456,104 @@ def render_frame(frame_idx, sky_static, wgeo, text_mask, sub_mask, static_dither
     hz /= hlen
     ndh = np.clip(nx * hx + ny * hy + nz * hz, 0.0, 1.0)
 
-    # Distance-adapted microfacet roughness keeps far horizon silky & breaks moonlight into organic facets!
-    alpha_sharp = np.clip(0.026 + footprint * 0.065, 0.026, 0.115)
-    alpha_broad = np.clip(0.115 + footprint * 0.095, 0.115, 0.22)
+    alpha_sharp = np.clip((0.024 + footprint * 0.060) * (0.7 + 0.5 * catspaw), 0.022, 0.12)
+    alpha_broad = np.clip((0.105 + footprint * 0.090) * (0.8 + 0.35 * catspaw), 0.095, 0.24)
     spec_sharp = ggx_ndf(ndh, alpha_sharp) * fresnel
     spec_broad = ggx_ndf(ndh, alpha_broad) * fresnel
     moon_spec = (
-        np.array([1.05, 0.80, 0.50], dtype=np.float32) * np.clip(spec_broad * 0.085, 0.0, 1.35)[..., None]
-        + np.array([2.7, 2.30, 1.65], dtype=np.float32) * np.clip(spec_sharp * 0.036, 0.0, 3.6)[..., None]
+        np.array([1.05, 0.76, 0.44], dtype=np.float32) * np.clip(spec_broad * 0.068, 0.0, 1.35)[..., None]
+        + np.array([2.65, 2.15, 1.48], dtype=np.float32) * np.clip(spec_sharp * 0.026, 0.0, 3.4)[..., None]
     )
 
-    # Subsurface emerald scatter on sunlit wave crests near camera
-    crest_scatter = np.clip(-dhdz * 3.5 + 0.15, 0.0, 1.0) * np.exp(-t_hit / 42.0)
-    sss_col = np.array([0.012, 0.048, 0.052], dtype=np.float32) * crest_scatter[..., None]
+    # Subtle subsurface teal-emerald scatter + soft sky bounce so troughs never clip dead black
+    crest = np.clip(-dhdz * 3.8 + 0.18, 0.0, 1.0) * np.exp(-t_hit / 42.0)
+    sss = np.array([0.012, 0.048, 0.056], dtype=np.float32) * crest[..., None]
+    ambient_bounce = np.array([0.012, 0.028, 0.036], dtype=np.float32)
 
-    # Combine reflection + deep absorption + subsurface + GGX moon glitter
-    water = (DEEP_WATER + sss_col) * (1.0 - fresnel[..., None]) + refl_col * fresnel[..., None] + moon_spec
+    water = (DEEP_WATER + ambient_bounce + sss) * (1.0 - fresnel[..., None]) + refl_col * fresnel[..., None] + moon_spec
 
-    # Subtle atmospheric horizon blending (fuses distant water cleanly into mist!)
-    atm = np.clip((t_hit - 120.0) / 380.0, 0.0, 0.35)
-    hor_mist = np.array([0.045, 0.095, 0.105], dtype=np.float32)
+    # Horizon aerial perspective fusion
+    atm = np.clip((t_hit - 115.0) / 360.0, 0.0, 0.38)
+    hor_mist = np.array([0.048, 0.092, 0.102], dtype=np.float32)
     water = water * (1.0 - atm[..., None]) + hor_mist * atm[..., None]
 
-    # Gentle foreground edge vignette for calm grounded framing
+    # Subtle grounded foreground darkening
     row_v = np.linspace(0.0, 1.0, H - HORIZON_Y, dtype=np.float32)[:, None, None]
-    water *= (1.0 - 0.18 * np.power(row_v, 2.0))
+    water *= (1.0 - 0.20 * np.power(row_v, 2.1))
 
-    frame = np.vstack([sky, water])
+    hdr = np.vstack([sky, water])
 
-    # Crisp static typography in calm upper-left zenith
-    title_col = np.array([1.16, 1.13, 1.05], dtype=np.float32)
-    sub_col = np.array([0.54, 0.68, 0.72], dtype=np.float32)
-    frame = frame * (1.0 - text_mask[..., None]) + title_col * text_mask[..., None]
-    frame = frame * (1.0 - sub_mask[..., None]) + sub_col * sub_mask[..., None]
+    # Apply real HDR cinema bloom & whisper-thin anamorphic moonlight streak!
+    hdr = apply_cinema_bloom(hdr)
 
-    # ACES Filmic tone mapping + gamma + subtle vignette
+    # Composite crisp 2x typography cleanly in calm upper-left zenith (post-bloom so letters stay razor sharp!)
+    title_col = np.array([1.22, 1.19, 1.12], dtype=np.float32)
+    sub_col = np.array([0.58, 0.72, 0.76], dtype=np.float32)
+    hdr = hdr * (1.0 - text_mask[..., None]) + title_col * text_mask[..., None]
+    hdr = hdr * (1.0 - sub_mask[..., None]) + sub_col * sub_mask[..., None]
+
+    # Optical vignette -> ACES Filmic tone mapping -> sRGB -> teal/amber film grade
     yy = np.arange(H, dtype=np.float32)[:, None]
     xx = np.arange(W, dtype=np.float32)[None, :]
-    vig = 1.0 - 0.14 * np.clip(((xx - W * 0.5) / (W * 0.56)) ** 2 + ((yy - H * 0.5) / (H * 0.65)) ** 2, 0.0, 1.3)
-    mapped = aces_tonemap(frame * vig[..., None] * 1.18)
+    vig = 1.0 - 0.22 * np.clip(((xx - W * 0.5) / (W * 0.54)) ** 2 + ((yy - H * 0.5) / (H * 0.62)) ** 2, 0.0, 1.35)
+    mapped = aces_tonemap(hdr * vig[..., None] * 1.16)
     srgb = np.power(mapped, 1.0 / 2.2)
-    srgb = np.clip(srgb + static_dither, 0.0, 1.0)
-    return (srgb * 255.0).astype(np.uint8)
+    graded = cinema_grade(srgb)
+
+    # Downsample 2x -> 960x260 with high-order Lanczos filtering!
+    img_hi = Image.fromarray((np.clip(graded, 0.0, 1.0) * 255.0).astype(np.uint8), mode="RGB")
+    img_out = img_hi.resize((OUT_W, OUT_H), Image.Resampling.LANCZOS)
+    arr_out = np.asarray(img_out, dtype=np.float32) / 255.0
+    # Whisper-subtle static cinema film grain (preserves tight WebP/GIF compression!)
+    arr_out = np.clip(arr_out + static_grain, 0.0, 1.0)
+    return (arr_out * 255.0).astype(np.uint8)
 
 
 def main():
-    print("Precomputing HDR dusk sky, fBm clouds & 3D water rays...")
+    print("Precomputing 2x HDR dusk sky, fBm clouds, 3-layer ridges & wind catspaws...")
     sky_static = build_sky_hdr()
     wgeo = precompute_water_geometry()
     text_mask, sub_mask = build_text_masks()
-    rng = np.random.default_rng(42)
-    static_dither = (rng.random((H, W, 3), dtype=np.float32) - 0.5) * 0.0045
+    rng = np.random.default_rng(77)
+    mono_g = (rng.random((OUT_H, OUT_W, 1), dtype=np.float32) - 0.5) * 0.011
+    static_grain = np.repeat(mono_g, 3, axis=2)
 
-    os.makedirs("wframes", exist_ok=True)
+    os.makedirs("v3_frames", exist_ok=True)
     for i in range(FRAMES):
-        arr = render_frame(i, sky_static, wgeo, text_mask, sub_mask, static_dither)
+        arr = render_frame(i, sky_static, wgeo, text_mask, sub_mask, static_grain)
         img = Image.fromarray(arr, mode="RGB")
-        img.save(f"wframes/f_{i:03d}.png")
+        img.save(f"v3_frames/f_{i:03d}.png")
         if i == 0:
-            img.save("water-banner-still.png")
-        if (i + 1) % 20 == 0:
-            print(f"  rendered {i + 1}/{FRAMES} frames")
+            img.save("water-banner-v3-still.png")
+        if (i + 1) % 15 == 0:
+            print(f"  rendered {i + 1}/{FRAMES} frames (2x supersampled)")
 
-    print("Encoding water-banner.webp (24-bit seamless loop)...")
+    print("Encoding water-banner-v3.webp (24-bit seamless loop)...")
     subprocess.run([
-        "ffmpeg", "-y", "-framerate", str(FPS), "-i", "wframes/f_%03d.png",
-        "-c:v", "libwebp", "-lossless", "0", "-q:v", "82", "-preset", "photo",
-        "-loop", "0", "water-banner.webp"
+        "ffmpeg", "-y", "-framerate", str(FPS), "-i", "v3_frames/f_%03d.png",
+        "-c:v", "libwebp", "-lossless", "0", "-q:v", "84", "-preset", "photo",
+        "-loop", "0", "water-banner-v3.webp"
     ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
-    print("Encoding water-banner.gif (optimized palette)...")
+    # Subtle film grain that keeps stars clean; use lower palette dither in GIF
+    print("Encoding water-banner-v3.gif (optimized palette)...")
     subprocess.run([
-        "ffmpeg", "-y", "-framerate", str(FPS), "-i", "wframes/f_%03d.png",
+        "ffmpeg", "-y", "-framerate", str(FPS), "-i", "v3_frames/f_%03d.png",
         "-vf", "palettegen=max_colors=160:stats_mode=diff",
-        "wframes/palette.png"
+        "v3_frames/palette.png"
     ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     subprocess.run([
-        "ffmpeg", "-y", "-framerate", str(FPS), "-i", "wframes/f_%03d.png",
-        "-i", "wframes/palette.png",
+        "ffmpeg", "-y", "-framerate", str(FPS), "-i", "v3_frames/f_%03d.png",
+        "-i", "v3_frames/palette.png",
         "-lavfi", "paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle",
-        "-loop", "0", "water-banner.gif"
+        "-loop", "0", "water-banner-v3.gif"
     ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
-    for fn in os.listdir("wframes"):
-        os.remove(os.path.join("wframes", fn))
-    os.rmdir("wframes")
+    for fn in os.listdir("v3_frames"):
+        os.remove(os.path.join("v3_frames", fn))
+    os.rmdir("v3_frames")
 
-    for out in ["water-banner-still.png", "water-banner.webp", "water-banner.gif"]:
+    for out in ["water-banner-v3-still.png", "water-banner-v3.webp", "water-banner-v3.gif"]:
         print(f"  {out}: {os.path.getsize(out) / 1024.0:.1f} KB")
     print("Done!")
 
