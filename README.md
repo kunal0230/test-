@@ -1,6 +1,22 @@
-# Realistic Water Reflection Banners
+# Realistic Water Reflection & Over-Under Split-Shot Banners
 
-Experiments in physically based water reflection graphics for use as a GitHub profile banner.
+Experiments in physically based water graphics for use as a GitHub profile banner.
+
+## 0. Over-Under Dome-Port Split-Shot (`split-shot.webp` — 838 KB)
+
+Half-above, half-below water optical render (`960×280`, 48 seamless frames @ 16 fps) combining:
+- **Curved glass meniscus** with specular rim, dark refracted underside & subtle red/cyan chromatic fringe
+- **Snell's Window + Total Internal Reflection (TIR)** silver wave underside ripples
+- **Volumetric diagonal crepuscular god rays** refracted from the sun
+- **Beer-Lambert spectral absorption** (red absorbs fastest → deep emerald/sapphire)
+- **Domain-warped caustic web** projected onto the seabed + backlit drifting micro-bubbles
+
+![Over-Under Split-Shot Banner — WebP](./split-shot.webp)
+
+### GIF fallback (`split-shot.gif`)
+![Over-Under Split-Shot Banner — GIF](./split-shot.gif)
+
+---
 
 ## 1. Physically Based Animated Water (`water-banner.webp` — 859 KB)
 
